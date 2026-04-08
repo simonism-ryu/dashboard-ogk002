@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KOGK 결산 통합 리뷰 대시보드</title>
+<link rel="stylesheet" as="style" crossorigin
+  href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --text: #1E293B;
+    --text-sub: #64748B;
+    --border: #E2E8F0;
+    --accent: #0EA5E9;
+    --accent-soft: #E0F2FE;
+    --up: #10B981;
+    --down: #EF4444;
+    --warn: #F59E0B;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    font-feature-settings: 'tnum';
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 32px 40px 80px; }
+
+  /* ───── 헤더 ───── */
+  header.topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 28px;
+  }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand img { height: 42px; width: auto; }
+  .brand .divider { width: 1px; height: 28px; background: var(--border); }
+  .brand .titles h1 {
+    font-size: 18px; font-weight: 700; letter-spacing: -0.01em;
+  }
+  .brand .titles p {
+    font-size: 12px; color: var(--text-sub); margin-top: 2px;
+  }
+  .period-box {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13px; color: var(--text-sub);
+  }
+  .period-box .badge {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+  }
+
+  /* ───── 업로드 영역 ───── */
+  .upload-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 24px;
+  }
+  .upload-panel h2 {
+    font-size: 14px; font-weight: 700; margin-bottom: 4px;
+  }
+  .upload-panel .desc {
+    font-size: 12px; color: var(--text-sub); margin-bottom: 16px;
+  }
+  .upload-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  .drop {
+    border: 1.5px dashed var(--border);
+    border-radius: 12px;
+    padding: 18px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .15s;
+    background: #FCFDFE;
+    position: relative;
+  }
+  .drop:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .drop.loaded { border-color: var(--up); background: #ECFDF5; }
+  .drop.error { border-color: var(--down); background: #FEF2F2; }
+  .drop .lbl { font-size: 12px; color: var(--text-sub); margin-bottom: 6px; }
+  .drop .title { font-size: 13px; font-weight: 600; color: var(--text); }
+  .drop .fn { font-size: 11px; color: var(--text-sub); margin-top: 6px; min-height: 14px; }
+  .drop input[type=file] { display: none; }
+
+  .toolbar {
+    display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;
+  }
+  button.btn {
+    background: var(--accent); color: #fff; border: none;
+    padding: 10px 20px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    cursor: pointer; font-family: inherit;
+    transition: opacity .15s;
+  }
+  button.btn:hover { opacity: .88; }
+  button.btn:disabled { background: #CBD5E1; cursor: not-allowed; }
+  button.btn.ghost { background: transparent; color: var(--text-sub); border: 1px solid var(--border); }
+
+  /* ───── 탭 ───── */
+  .tabs {
+    display: flex; gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+    overflow-x: auto;
+  }
+  .tab {
+    padding: 12px 20px; font-size: 13px; font-weight: 600;
+    color: var(--text-sub); cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    transition: all .15s;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  /* ───── 콘텐츠 영역 ───── */
+  .empty-state {
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 16px;
+    padding: 80px 40px;
+    text-align: center;
+    color: var(--text-sub);
+  }
+  .empty-state .big { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+  .empty-state .sm { font-size: 13px; }
+
+  /* KPI 카드 (핵심 지표 상단) */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 22px;
+    position: relative;
+  }
+  .kpi .lbl {
+    font-size: 11px; color: var(--text-sub);
+    font-weight: 600; letter-spacing: .02em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .kpi .val {
+    font-size: 24px; font-weight: 700; color: var(--text);
+    letter-spacing: -0.02em;
+  }
+  .kpi .unit { font-size: 12px; font-weight: 500; color: var(--text-sub); margin-left: 4px; }
+  .kpi .sub { font-size: 11px; color: var(--text-sub); margin-top: 8px; }
+  .kpi .trend { font-size: 11px; font-weight: 600; margin-top: 6px; }
+  .kpi .trend.up { color: var(--up); }
+  .kpi .trend.down { color: var(--down); }
+  .kpi .trend.neutral { color: var(--text-sub); }
+  .kpi.accent { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .kpi.accent .lbl, .kpi.accent .val, .kpi.accent .sub, .kpi.accent .unit { color: #fff; }
+  .kpi.accent .lbl { opacity: .85; }
+  .kpi.accent .sub { opacity: .85; }
+
+  /* 상세 차트 영역 */
+  .detail-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px;
+  }
+  .panel .head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 16px;
+  }
+  .panel h3 {
+    font-size: 13px; font-weight: 700; color: var(--text);
+  }
+  .panel .hint { font-size: 11px; color: var(--text-sub); }
+  .panel.full { grid-column: 1 / -1; }
+  .chart-box { position: relative; height: 260px; }
+  .chart-box.tall { height: 320px; }
+
+  /* 표 */
+  table.data {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.data th {
+    background: #F1F5F9;
+    color: var(--text);
+    font-weight: 700;
+    padding: 10px 12px;
+    text-align: left;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  table.data th:first-child { border-left: none; }
+  table.data th:last-child { border-right: none; }
+  table.data td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    white-space: nowrap;
+  }
+  table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.data tr:last-child td { border-bottom: none; }
+  table.data tbody tr:hover { background: #F8FAFC; }
+
+  .na-block {
+    padding: 24px 20px;
+    background: #FFFBEB;
+    border: 1px solid #FCD34D;
+    border-radius: 10px;
+    color: #92400E;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  footer {
+    margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--text-sub); text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 상단 바 -->
+  <header class="topbar">
+    <div class="brand">
+      <img id="logo" alt="OGK" />
+      <div class="divider"></div>
+      <div class="titles">
+        <h1>KOGK 결산 통합 리뷰 대시보드</h1>
+        <p>부문별 원가 · 재고 · NRV 통합 분석</p>
+      </div>
+    </div>
+    <div class="period-box">
+      <span>결산 기준월</span>
+      <span class="badge" id="periodBadge">미로딩</span>
+    </div>
+  </header>
+
+  <!-- 업로드 패널 -->
+  <section class="upload-panel">
+    <h2>1. 결산 자료 업로드</h2>
+    <p class="desc">재무팀 로우데이터 3종을 순서에 맞춰 업로드해주세요. (.xlsx / .xlsb)</p>
+    <div class="upload-grid">
+      <label class="drop" id="drop-stock">
+        <div class="lbl">파일 ①</div>
+        <div class="title">재고수불부 (.xlsb)</div>
+        <div class="fn" id="fn-stock">파일 선택...</div>
+        <input type="file" accept=".xlsb,.xlsx,.xlsm" data-kind="stock" />
+      </label>
+      <label class="drop" id="drop-ltm">
+        <div class="lbl">파일 ②</div>
+        <div class="title">LTM수불 NRV (.xlsx)</div>
+        <div class="fn" id="fn-ltm">파일 선택...</div>
+        <input type="file" accept=".xlsx,.xlsm" data-kind="ltm" />
+      </label>
+      <label class="drop" id="drop-cost">
+        <div class="lbl">파일 ③</div>
+        <div class="title">원가 FLOW (.xlsx)</div>
+        <div class="fn" id="fn-cost">파일 선택...</div>
+        <input type="file" accept=".xlsx,.xlsm" data-kind="cost" />
+      </label>
+    </div>
+    <div class="toolbar">
+      <button class="btn ghost" id="resetBtn">초기화</button>
+      <button class="btn" id="analyzeBtn" disabled>분석 실행</button>
+    </div>
+  </section>
+
+  <!-- 부문 탭 -->
+  <div class="tabs" id="tabs">
+    <div class="tab active" data-div="summary">전체 요약</div>
+    <div class="tab" data-div="SG부문">SG부문</div>
+    <div class="tab" data-div="LENS부문">LENS부문</div>
+    <div class="tab" data-div="WTD팀">WTD팀</div>
+    <div class="tab" data-div="브랜드팀">브랜드팀</div>
+    <div class="tab" data-div="중계부문">중계부문</div>
+  </div>
+
+  <!-- 콘텐츠 -->
+  <div id="content">
+    <div class="empty-state">
+      <div class="big">데이터가 아직 로딩되지 않았습니다</div>
+      <div class="sm">상단 업로드 영역에 3개 파일을 올리고 <b>분석 실행</b> 버튼을 눌러주세요.</div>
+    </div>
+  </div>
+
+  <footer>
+    © KOGK 결산 통합 리뷰 대시보드 · Pretendard · 매월 업데이트 기준 · 중계부문은 매출만 표시
+  </footer>
+</div>
+
+<script>
+/* ============================================================
+   KOGK 결산 통합 리뷰 대시보드
+   - 재고수불부(.xlsb), LTM수불NRV(.xlsx), 원가FLOW(.xlsx) 3종 파싱
+   - 5개 부문: SG / LENS / WTD / 브랜드 / 중계
+   - 중계는 매출만, PE·ALI는 제외
+============================================================ */
+
+const LOGO_B64 = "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";
+document.getElementById('logo').src = 'data:image/png;base64,' + LOGO_B64;
+
+const DIVISIONS = ["SG부문", "LENS부문", "WTD팀", "브랜드팀", "중계부문"];
+const EXCLUDE = ["PE부문", "ALI팀"];
+
+/* 파일 저장소 */
+const files = { stock: null, ltm: null, cost: null };
+/* 파싱 결과 */
+let parsed = null; // { period, byDiv: { SG부문: {...}, ... } }
+let currentTab = 'summary';
+const chartRegistry = {};
+
+/* ============ 업로드 핸들러 ============ */
+document.querySelectorAll('.drop input[type=file]').forEach(inp => {
+  inp.addEventListener('change', e => {
+    const kind = inp.dataset.kind;
+    const f = e.target.files[0];
+    if (!f) return;
+    files[kind] = f;
+    const fnEl = document.getElementById('fn-' + kind);
+    fnEl.textContent = f.name;
+    document.getElementById('drop-' + kind).classList.add('loaded');
+    document.getElementById('drop-' + kind).classList.remove('error');
+    updateAnalyzeBtn();
+  });
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  Object.keys(files).forEach(k => files[k] = null);
+  ['stock', 'ltm', 'cost'].forEach(k => {
+    document.getElementById('fn-' + k).textContent = '파일 선택...';
+    document.getElementById('drop-' + k).classList.remove('loaded', 'error');
+    const inp = document.querySelector(`input[data-kind="${k}"]`);
+    inp.value = '';
+  });
+  parsed = null;
+  document.getElementById('periodBadge').textContent = '미로딩';
+  renderTab();
+  updateAnalyzeBtn();
+});
+
+function updateAnalyzeBtn() {
+  const ok = files.stock && files.ltm && files.cost;
+  document.getElementById('analyzeBtn').disabled = !ok;
+}
+
+document.getElementById('analyzeBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('analyzeBtn');
+  btn.disabled = true; btn.textContent = '분석 중...';
+  try {
+    parsed = await analyzeAll();
+    document.getElementById('periodBadge').textContent = parsed.period || '-';
+    renderTab();
+  } catch (err) {
+    console.error(err);
+    alert('파일 분석 중 오류가 발생했습니다.\n' + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = '분석 실행';
+  }
+});
+
+/* ============ 탭 ============ */
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    currentTab = t.dataset.div;
+    renderTab();
+  });
+});
+
+/* ============ 유틸 ============ */
+const fmt = {
+  won: v => (v == null || isNaN(v)) ? '-' : Math.round(v).toLocaleString('ko-KR'),
+  eok: v => (v == null || isNaN(v)) ? '-' : (v / 100000000).toFixed(2),
+  cm:  v => (v == null || isNaN(v)) ? '-' : (v / 1000000).toFixed(0),
+  pct: v => (v == null || isNaN(v)) ? '-' : (v * 100).toFixed(1) + '%',
+  qty: v => (v == null || isNaN(v)) ? '-' : Math.round(v).toLocaleString('ko-KR'),
+};
+function num(v) {
+  if (v == null) return 0;
+  if (typeof v === 'number') return v;
+  const s = String(v).replace(/,/g, '').trim();
+  if (s === '' || s === '-') return 0;
+  const n = parseFloat(s);
+  return isNaN(n) ? 0 : n;
+}
+function readFileAsArrayBuffer(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(r.error);
+    r.readAsArrayBuffer(file);
+  });
+}
+
+/* ============ 메인 파싱 ============ */
+async function analyzeAll() {
+  const [stockBuf, ltmBuf, costBuf] = await Promise.all([
+    readFileAsArrayBuffer(files.stock),
+    readFileAsArrayBuffer(files.ltm),
+    readFileAsArrayBuffer(files.cost),
+  ]);
+
+  const wbStock = XLSX.read(stockBuf, { type: 'array' });
+  const wbLtm   = XLSX.read(ltmBuf,   { type: 'array' });
+  const wbCost  = XLSX.read(costBuf,  { type: 'array' });
+
+  const result = {
+    period: '',
+    byDiv: {}
+  };
+  DIVISIONS.forEach(d => {
+    result.byDiv[d] = {
+      inventory: null,     // {원재료, 부재료, 재공품, 제품, 상품, total}
+      sales: null,         // {매출액, 매출원가, 매출총이익, 매출총이익률}
+      cost: null,          // {재료비, 노무비, 경비, 외주비, total}
+      nrv: null,           // {items:[], totalNRV, totalLoss, lossCount}
+      ltmItems: [],        // 품목별 로우 (상위 표시용)
+    };
+  });
+
+  // 1) 재고수불부 파싱
+  parseStock(wbStock, result);
+  // 2) LTM NRV 파싱
+  parseLTM(wbLtm, result);
+  // 3) 원가 FLOW 파싱
+  parseCost(wbCost, result);
+
+  return result;
+}
+
+/* ─────────── 파일 ① 재고수불부 ─────────── */
+function parseStock(wb, result) {
+  // 기준월: 시트 '재고수불부(부문별)' A2
+  const sName = wb.SheetNames.includes('재고수불부(부문별)') ? '재고수불부(부문별)' : null;
+  if (sName) {
+    const ws = wb.Sheets[sName];
+    const data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+    if (data[1] && data[1][0]) result.period = String(data[1][0]).trim();
+
+    // 헤더 구조: R2~R4 가 멀티레벨, R5부터 데이터
+    // 컬럼 매핑 (재고수불부(부문별))
+    // col0=부문 col1=품목구분 col2=품목대분류
+    // col3=기초수량 col4=기초금액
+    // col5=구매수량 col6=구매금액
+    // col7=생산수량 col8=생산금액
+    // col9=재료비 col10=노무비 col11=경비 col12=외주비
+    // col13=생산소모수량 col14=생산소모금액
+    // ... 기말금액은 뒤쪽
+    // 최종: 마지막 컬럼쪽에 기말 수량/금액
+
+    // 헤더 탐색으로 "기말" 열 찾기
+    let endColQty = null, endColAmt = null;
+    // R2~R4 결합하여 기말 열 찾기
+    for (let c = 0; c < 35; c++) {
+      const h2 = data[2] ? data[2][c] : null;
+      const h3 = data[3] ? data[3][c] : null;
+      const h4 = data[4] ? data[4][c] : null;
+      const combo = [h2,h3,h4].map(x => x ? String(x) : '').join('|');
+      if (combo.includes('기말')) {
+        // 다음 수량/금액 쌍 판별
+        if (h4 === '수량' && endColQty == null) endColQty = c;
+        if (h4 === '금액' && endColQty != null && c === endColQty + 1) endColAmt = c;
+      }
+    }
+
+    // 부문 재고 집계 — 각 부문 블록별 품목구분(원재료/부재료/재공품/제품/상품) 라인 찾기
+    const divRows = {};
+    DIVISIONS.forEach(d => divRows[d] = []);
+    for (let r = 5; r < data.length; r++) {
+      const row = data[r];
+      if (!row) continue;
+      const div = row[0];
+      const cls = row[1];  // 품목구분 [원재료] 등
+      if (!div) continue;
+      if (EXCLUDE.includes(String(div))) continue;
+      if (!DIVISIONS.includes(String(div))) continue;
+      // 품목구분 라인만 집계 (상세 상품 행 제외)
+      if (cls && typeof cls === 'string' && cls.startsWith('[') && cls.endsWith(']')) {
+        divRows[String(div)].push({ cls: cls.replace(/[\[\]]/g, ''), row });
+      }
+    }
+
+    DIVISIONS.forEach(d => {
+      if (d === '중계부문') return; // 중계는 재고 N/A
+      const inv = { 원재료:0, 부재료:0, 재공품:0, 제품:0, 상품:0, total:0 };
+      divRows[d].forEach(({cls, row}) => {
+        const amt = num(row[endColAmt]);
+        if (inv[cls] != null) { inv[cls] += amt; inv.total += amt; }
+      });
+      result.byDiv[d].inventory = inv;
+    });
+  }
+
+  // 2) 부문별 매출현황 — 매출 집계
+  const salesSheet = wb.SheetNames.includes('부문별매출현황') ? '부문별매출현황' : null;
+  if (salesSheet) {
+    const ws = wb.Sheets[salesSheet];
+    const data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+    // R1에 헤더: 누계, 실적, (col3=직접), 중계, 중계외화, ALI팀, WTD팀, 브랜드팀, LENS부문, SG부문, 계
+    // R2: 매출액
+    // R8: 매출원가
+    const headerRow = data[1] || [];
+    const colMap = {};
+    headerRow.forEach((h, i) => {
+      if (!h) return;
+      const s = String(h).trim();
+      if (s === '중계') colMap['중계부문'] = i;
+      else if (s === 'WTD팀') colMap['WTD팀'] = i;
+      else if (s === '브랜드팀') colMap['브랜드팀'] = i;
+      else if (s === 'LENS부문') colMap['LENS부문'] = i;
+      else if (s === 'SG부문') colMap['SG부문'] = i;
+    });
+
+    // 매출액 / 매출원가 행 탐색
+    let rSales = null, rCogs = null;
+    for (let r = 0; r < data.length; r++) {
+      const cell2 = data[r] && data[r][2];
+      if (cell2 === '매출액' && rSales == null) rSales = r;
+      if (cell2 === '매출원가' && rCogs == null) rCogs = r;
+    }
+
+    DIVISIONS.forEach(d => {
+      const ci = colMap[d];
+      if (ci == null) return;
+      const sales = rSales != null ? num(data[rSales][ci]) : 0;
+      let cogs = rCogs != null ? num(data[rCogs][ci]) : 0;
+      // 중계부문은 중계 + 중계외화 합산
+      if (d === '중계부문') {
+        const cx = headerRow.findIndex(h => String(h || '').trim() === '중계외화');
+        if (cx >= 0) {
+          if (rSales != null) {
+            // 이미 중계 들어갔으니 외화 추가
+            const add = num(data[rSales][cx]);
+            result.byDiv[d].sales = result.byDiv[d].sales || {};
+          }
+        }
+      }
+      const gp = sales - cogs;
+      const gpm = sales ? gp / sales : 0;
+      result.byDiv[d].sales = { 매출액: sales, 매출원가: cogs, 매출총이익: gp, 매출총이익률: gpm };
+    });
+
+    // 중계외화 추가
+    const cx = headerRow.findIndex(h => String(h || '').trim() === '중계외화');
+    if (cx >= 0 && rSales != null && result.byDiv['중계부문'].sales) {
+      const addS = num(data[rSales][cx]);
+      const addC = rCogs != null ? num(data[rCogs][cx]) : 0;
+      result.byDiv['중계부문'].sales.매출액 += addS;
+      result.byDiv['중계부문'].sales.매출원가 += addC;
+      const s = result.byDiv['중계부문'].sales;
+      s.매출총이익 = s.매출액 - s.매출원가;
+      s.매출총이익률 = s.매출액 ? s.매출총이익 / s.매출액 : 0;
+    }
+  }
+}
+
+/* ─────────── 파일 ② LTM 수불 NRV ─────────── */
+function parseLTM(wb, result) {
+  // 시트명 탐색: 'LTM(...)' 시작 시트
+  const ltmSheetName = wb.SheetNames.find(n => /^LTM/i.test(n));
+  if (!ltmSheetName) return;
+  const ws = wb.Sheets[ltmSheetName];
+  const data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+  // R1 헤더: 품목대분류, 코드, 품목명, 품목구분, 대분류, 소분류, 소유부문, 단위, 기초수량, 기초금액,
+  //           생산수량, 생산금액, 타계정입고수량, 타계정입고금액, 매출수량, 매출금액,
+  //           ..., 기말수량(col20), 기말금액(col21), 매출금액(LTM)(22), 개당판매이익(23), NRV(24)
+
+  const header = data[1] || [];
+  const col = {};
+  header.forEach((h, i) => {
+    if (!h) return;
+    const s = String(h).trim();
+    if (s === '소유부문') col.div = i;
+    else if (s === '품목구분') col.cls = i;
+    else if (s === '품목명[규격]') col.name = i;
+    else if (s === '코드') col.code = i;
+    else if (s === '기말_수량') col.endQty = i;
+    else if (s === '기말_금액') col.endAmt = i;
+    else if (s === 'NRV') col.nrv = i;
+    else if (s === '개당 판매 이익') col.profit = i;
+  });
+
+  // 부문별 NRV 집계
+  DIVISIONS.forEach(d => {
+    if (d === '중계부문') return; // 중계 재고 없음
+    const items = [];
+    let totalEndAmt = 0, totalNRV = 0, lossCount = 0, lossAmt = 0;
+    for (let r = 2; r < data.length; r++) {
+      const row = data[r];
+      if (!row) continue;
+      const rowDiv = row[col.div];
+      if (rowDiv !== d) continue;
+      if (EXCLUDE.includes(String(rowDiv))) continue;
+      const endAmt = num(row[col.endAmt]);
+      const nrv = num(row[col.nrv]);
+      const profit = num(row[col.profit]);
+      totalEndAmt += endAmt;
+      totalNRV += nrv;
+      if (nrv > 0) { lossCount++; lossAmt += nrv; }
+      items.push({
+        cls: row[col.cls],
+        code: row[col.code],
+        name: row[col.name],
+        endAmt, nrv, profit
+      });
+    }
+    items.sort((a,b) => b.nrv - a.nrv);
+    result.byDiv[d].nrv = {
+      items: items.slice(0, 10),
+      totalCount: items.length,
+      totalEndAmt, totalNRV, lossCount, lossAmt
+    };
+    result.byDiv[d].ltmItems = items;
+  });
+}
+
+/* ─────────── 파일 ③ 원가 FLOW ─────────── */
+function parseCost(wb, result) {
+  // 시트 '제조원가명세서(누적)'
+  const sName = wb.SheetNames.find(n => n.includes('제조원가명세서') && n.includes('누적'));
+  if (!sName) return;
+  const ws = wb.Sheets[sName];
+  const data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+
+  // R3(0-index)에 부문 헤더 (누계 아래): SG부문, LENS부문, 국내영업부문, ALI팀, WTD팀, 브랜드팀, 중계
+  const headerRow = data[3] || [];
+  const col = {};
+  headerRow.forEach((h, i) => {
+    if (!h) return;
+    const s = String(h).trim();
+    if (['SG부문','LENS부문','WTD팀','브랜드팀'].includes(s) && col[s] == null) {
+      col[s] = i;
+    }
+    if (s === '중계' && col['중계부문'] == null) col['중계부문'] = i;
+  });
+
+  // 주요 항목 탐색: col0 = '재료비', '노무비', '제조경비', '당기제조원가', '당기총제조비용' 등
+  // col0=구분, col1=계정과목 세부, col2=합계
+  const targets = {
+    재료비: null,
+    노무비: null,   // 'R: 노무비' 합계 (col1 === '노무비')
+    제조경비: null, // 'R: 경비' 합계
+    외주비: null,
+    당기제조원가: null,
+    당기총제조비용: null,
+  };
+
+  for (let r = 0; r < data.length; r++) {
+    const row = data[r];
+    if (!row) continue;
+    const a = row[0], b = row[1];
+    if (a === '재료비' && targets.재료비 == null) targets.재료비 = r;
+    if (b === '노무비' && targets.노무비 == null) targets.노무비 = r;
+    if ((b === '경비' || b === '제조경비') && targets.제조경비 == null) targets.제조경비 = r;
+    if (a === '외주비' || b === '외주가공비' || b === '외주비') {
+      if (targets.외주비 == null) targets.외주비 = r;
+    }
+    if ((a === '당기제조원가' || b === '당기제조원가') && targets.당기제조원가 == null) targets.당기제조원가 = r;
+    if ((a === '당기총제조비용' || b === '당기총제조비용') && targets.당기총제조비용 == null) targets.당기총제조비용 = r;
+  }
+
+  DIVISIONS.forEach(d => {
+    const ci = col[d];
+    if (ci == null) { result.byDiv[d].cost = null; return; }
+    const c = { 재료비:0, 노무비:0, 제조경비:0, 외주비:0, total:0 };
+    if (targets.재료비 != null) c.재료비 = num(data[targets.재료비][ci]);
+    if (targets.노무비 != null) c.노무비 = num(data[targets.노무비][ci]);
+    if (targets.제조경비 != null) c.제조경비 = num(data[targets.제조경비][ci]);
+    if (targets.외주비 != null) c.외주비 = num(data[targets.외주비][ci]);
+    c.total = c.재료비 + c.노무비 + c.제조경비 + c.외주비;
+    // 중계부문은 원가 N/A로 취급
+    if (d === '중계부문') {
+      result.byDiv[d].cost = null;
+    } else {
+      result.byDiv[d].cost = c;
+    }
+  });
+}
+
+/* ============ 렌더링 ============ */
+function destroyCharts() {
+  Object.keys(chartRegistry).forEach(k => {
+    try { chartRegistry[k].destroy(); } catch(e){}
+    delete chartRegistry[k];
+  });
+}
+
+function renderTab() {
+  destroyCharts();
+  const root = document.getElementById('content');
+  if (!parsed) {
+    root.innerHTML = `
+      <div class="empty-state">
+        <div class="big">데이터가 아직 로딩되지 않았습니다</div>
+        <div class="sm">상단 업로드 영역에 3개 파일을 올리고 <b>분석 실행</b> 버튼을 눌러주세요.</div>
+      </div>`;
+    return;
+  }
+  if (currentTab === 'summary') return renderSummary(root);
+  return renderDivision(root, currentTab);
+}
+
+function kpiCard(lbl, val, unit, sub, accent = false) {
+  return `
+    <div class="kpi ${accent ? 'accent' : ''}">
+      <div class="lbl">${lbl}</div>
+      <div class="val">${val}<span class="unit">${unit || ''}</span></div>
+      ${sub ? `<div class="sub">${sub}</div>` : ''}
+    </div>`;
+}
+
+/* ─────────── 전체 요약 ─────────── */
+function renderSummary(root) {
+  const divs = DIVISIONS;
+  // 합계
+  let totSales = 0, totCogs = 0, totInv = 0, totCost = 0, totNRV = 0;
+  divs.forEach(d => {
+    const b = parsed.byDiv[d];
+    if (b.sales) { totSales += b.sales.매출액 || 0; totCogs += b.sales.매출원가 || 0; }
+    if (b.inventory) totInv += b.inventory.total || 0;
+    if (b.cost) totCost += b.cost.total || 0;
+    if (b.nrv) totNRV += b.nrv.totalNRV || 0;
+  });
+  const gp = totSales - totCogs;
+  const gpm = totSales ? gp / totSales : 0;
+
+  root.innerHTML = `
+    <div class="kpi-row">
+      ${kpiCard('누계 매출액', fmt.eok(totSales), '억원', `매출원가 ${fmt.eok(totCogs)} 억원`, true)}
+      ${kpiCard('매출총이익', fmt.eok(gp), '억원', `GPM ${fmt.pct(gpm)}`)}
+      ${kpiCard('기말 재고', fmt.eok(totInv), '억원', '4개 부문 (중계 제외)')}
+      ${kpiCard('NRV 손실', fmt.eok(totNRV), '억원', 'LTM 기준 평가손실')}
+    </div>
+
+    <div class="detail-grid">
+      <div class="panel">
+        <div class="head"><h3>부문별 매출 vs 매출원가 (누계)</h3><span class="hint">단위: 백만원</span></div>
+        <div class="chart-box"><canvas id="ch-sum-sales"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="head"><h3>부문별 매출총이익률</h3><span class="hint">GPM %</span></div>
+        <div class="chart-box"><canvas id="ch-sum-gpm"></canvas></div>
+      </div>
+    </div>
+
+    <div class="detail-grid">
+      <div class="panel">
+        <div class="head"><h3>부문별 기말재고 구성</h3><span class="hint">원재료/부재료/재공품/제품/상품 · 백만원</span></div>
+        <div class="chart-box tall"><canvas id="ch-sum-inv"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="head"><h3>부문별 제조원가 구성 (누계)</h3><span class="hint">재료비/노무비/경비/외주 · 백만원</span></div>
+        <div class="chart-box tall"><canvas id="ch-sum-cost"></canvas></div>
+      </div>
+    </div>
+
+    <div class="panel full" style="margin-top:16px;">
+      <div class="head"><h3>부문별 통합 현황표</h3><span class="hint">단위: 백만원</span></div>
+      <table class="data">
+        <thead>
+          <tr>
+            <th>부문</th><th class="num">매출액</th><th class="num">매출원가</th>
+            <th class="num">매출총이익</th><th class="num">GPM</th>
+            <th class="num">기말재고</th><th class="num">제조원가(누계)</th>
+            <th class="num">NRV손실</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${divs.map(d => {
+            const b = parsed.byDiv[d];
+            const s = b.sales || {};
+            const inv = b.inventory;
+            const cost = b.cost;
+            const nrv = b.nrv;
+            return `<tr>
+              <td><b>${d}</b></td>
+              <td class="num">${fmt.cm(s.매출액)}</td>
+              <td class="num">${fmt.cm(s.매출원가)}</td>
+              <td class="num">${fmt.cm(s.매출총이익)}</td>
+              <td class="num">${s.매출총이익률 != null ? fmt.pct(s.매출총이익률) : '-'}</td>
+              <td class="num">${inv ? fmt.cm(inv.total) : '<span style="color:#94A3B8">N/A</span>'}</td>
+              <td class="num">${cost ? fmt.cm(cost.total) : '<span style="color:#94A3B8">N/A</span>'}</td>
+              <td class="num">${nrv ? fmt.cm(nrv.totalNRV) : '<span style="color:#94A3B8">N/A</span>'}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  // 차트: 매출 vs 매출원가
+  const ctxSales = document.getElementById('ch-sum-sales');
+  chartRegistry.sumSales = new Chart(ctxSales, {
+    type: 'bar',
+    data: {
+      labels: divs,
+      datasets: [
+        { label: '매출액', data: divs.map(d => (parsed.byDiv[d].sales?.매출액 || 0)/1e6), backgroundColor: '#0EA5E9' },
+        { label: '매출원가', data: divs.map(d => (parsed.byDiv[d].sales?.매출원가 || 0)/1e6), backgroundColor: '#94A3B8' }
+      ]
+    },
+    options: chartOpts()
+  });
+
+  // GPM
+  chartRegistry.sumGpm = new Chart(document.getElementById('ch-sum-gpm'), {
+    type: 'bar',
+    data: {
+      labels: divs,
+      datasets: [{
+        label: 'GPM %',
+        data: divs.map(d => (parsed.byDiv[d].sales?.매출총이익률 || 0) * 100),
+        backgroundColor: divs.map(d => {
+          const v = parsed.byDiv[d].sales?.매출총이익률 || 0;
+          return v < 0 ? '#EF4444' : '#0EA5E9';
+        })
+      }]
+    },
+    options: chartOpts({ percent: true, single: true })
+  });
+
+  // 재고 스택
+  const invCats = ['원재료','부재료','재공품','제품','상품'];
+  const invColors = ['#0EA5E9', '#38BDF8', '#7DD3FC', '#BAE6FD', '#E0F2FE'];
+  chartRegistry.sumInv = new Chart(document.getElementById('ch-sum-inv'), {
+    type: 'bar',
+    data: {
+      labels: divs,
+      datasets: invCats.map((cat, i) => ({
+        label: cat,
+        data: divs.map(d => ((parsed.byDiv[d].inventory?.[cat]) || 0) / 1e6),
+        backgroundColor: invColors[i]
+      }))
+    },
+    options: chartOpts({ stacked: true })
+  });
+
+  // 원가 스택
+  const costCats = ['재료비','노무비','제조경비','외주비'];
+  const costColors = ['#0EA5E9', '#38BDF8', '#7DD3FC', '#CBD5E1'];
+  chartRegistry.sumCost = new Chart(document.getElementById('ch-sum-cost'), {
+    type: 'bar',
+    data: {
+      labels: divs,
+      datasets: costCats.map((cat, i) => ({
+        label: cat,
+        data: divs.map(d => ((parsed.byDiv[d].cost?.[cat]) || 0) / 1e6),
+        backgroundColor: costColors[i]
+      }))
+    },
+    options: chartOpts({ stacked: true })
+  });
+}
+
+/* ─────────── 부문별 상세 ─────────── */
+function renderDivision(root, d) {
+  const b = parsed.byDiv[d];
+  const s = b.sales || {};
+  const inv = b.inventory;
+  const cost = b.cost;
+  const nrv = b.nrv;
+  const isJunggye = (d === '중계부문');
+
+  root.innerHTML = `
+    <div class="kpi-row">
+      ${kpiCard('매출액', fmt.eok(s.매출액), '억원', `매출원가 ${fmt.eok(s.매출원가)}`, true)}
+      ${kpiCard('매출총이익', fmt.eok(s.매출총이익), '억원', `GPM ${s.매출총이익률!=null?fmt.pct(s.매출총이익률):'-'}`)}
+      ${kpiCard('기말 재고', inv ? fmt.eok(inv.total) : 'N/A', inv ? '억원' : '', inv ? '5개 품목구분 합계' : '중계부문 재고 미집계')}
+      ${kpiCard('NRV 손실', nrv ? fmt.eok(nrv.totalNRV) : 'N/A', nrv ? '억원' : '', nrv ? `손실 품목 ${nrv.lossCount}건` : '해당사항 없음')}
+    </div>
+
+    ${isJunggye ? `
+      <div class="na-block" style="margin-bottom:16px;">
+        <b>중계부문 안내</b> — 중계부문은 재고수불부 원본에서 "중계제외"로 집계되어 있어 재고·원가·NRV는 표시되지 않습니다. 매출 정보만 제공합니다.
+      </div>` : ''}
+
+    <div class="detail-grid">
+      <div class="panel">
+        <div class="head"><h3>매출 구조</h3><span class="hint">매출액 · 매출원가 · 매출총이익 (백만원)</span></div>
+        <div class="chart-box"><canvas id="ch-d-sales"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="head"><h3>${isJunggye ? '매출 지표' : '제조원가 구성'}</h3><span class="hint">${isJunggye ? '' : '재료비/노무비/경비/외주 · 백만원'}</span></div>
+        <div class="chart-box">
+          ${isJunggye ? `
+            <div style="padding:20px; font-size:12px; color:#64748B;">
+              <p style="margin-bottom:10px;">중계부문 매출 상세</p>
+              <table class="data">
+                <tbody>
+                  <tr><td>매출액</td><td class="num">${fmt.won(s.매출액)} 원</td></tr>
+                  <tr><td>매출원가</td><td class="num">${fmt.won(s.매출원가)} 원</td></tr>
+                  <tr><td><b>매출총이익</b></td><td class="num"><b>${fmt.won(s.매출총이익)} 원</b></td></tr>
+                  <tr><td><b>매출총이익률</b></td><td class="num"><b>${fmt.pct(s.매출총이익률)}</b></td></tr>
+                </tbody>
+              </table>
+            </div>` : `<canvas id="ch-d-cost"></canvas>`}
+        </div>
+      </div>
+    </div>
+
+    ${!isJunggye ? `
+    <div class="detail-grid">
+      <div class="panel">
+        <div class="head"><h3>재고 구성 (기말)</h3><span class="hint">백만원</span></div>
+        <div class="chart-box"><canvas id="ch-d-inv"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="head"><h3>NRV 손실 TOP 10</h3><span class="hint">평가손실 금액 기준</span></div>
+        <div class="chart-box" style="overflow:auto;">
+          ${nrv && nrv.items.length ? `
+            <table class="data">
+              <thead><tr><th>#</th><th>품목명</th><th class="num">기말금액</th><th class="num">NRV손실</th></tr></thead>
+              <tbody>
+                ${nrv.items.map((it, i) => `
+                  <tr>
+                    <td>${i+1}</td>
+                    <td title="${it.code||''}">${(it.name||'').toString().slice(0, 32)}</td>
+                    <td class="num">${fmt.cm(it.endAmt)}</td>
+                    <td class="num" style="color:${it.nrv>0?'#EF4444':'#64748B'}">${fmt.cm(it.nrv)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>` : `<div style="padding:30px;color:#94A3B8;font-size:12px;">해당 부문 NRV 손실 품목이 없습니다.</div>`}
+        </div>
+      </div>
+    </div>
+
+    <div class="panel full" style="margin-top:16px;">
+      <div class="head"><h3>재고·원가·NRV 종합표</h3><span class="hint">단위: 원</span></div>
+      <table class="data">
+        <thead><tr><th>구분</th><th class="num">금액</th><th>비고</th></tr></thead>
+        <tbody>
+          <tr><td>원재료 재고</td><td class="num">${fmt.won(inv?.원재료)}</td><td>기말 재고금액</td></tr>
+          <tr><td>부재료 재고</td><td class="num">${fmt.won(inv?.부재료)}</td><td>기말 재고금액</td></tr>
+          <tr><td>재공품 재고</td><td class="num">${fmt.won(inv?.재공품)}</td><td>기말 재고금액</td></tr>
+          <tr><td>제품 재고</td><td class="num">${fmt.won(inv?.제품)}</td><td>기말 재고금액</td></tr>
+          <tr><td>상품 재고</td><td class="num">${fmt.won(inv?.상품)}</td><td>기말 재고금액</td></tr>
+          <tr style="background:#F1F5F9"><td><b>재고 합계</b></td><td class="num"><b>${fmt.won(inv?.total)}</b></td><td></td></tr>
+          <tr><td>재료비</td><td class="num">${fmt.won(cost?.재료비)}</td><td>누계 투입</td></tr>
+          <tr><td>노무비</td><td class="num">${fmt.won(cost?.노무비)}</td><td>누계 투입</td></tr>
+          <tr><td>제조경비</td><td class="num">${fmt.won(cost?.제조경비)}</td><td>누계 투입</td></tr>
+          <tr><td>외주비</td><td class="num">${fmt.won(cost?.외주비)}</td><td>누계 투입</td></tr>
+          <tr style="background:#F1F5F9"><td><b>제조원가 합계</b></td><td class="num"><b>${fmt.won(cost?.total)}</b></td><td></td></tr>
+          <tr><td>LTM 품목 수</td><td class="num">${nrv?.totalCount ?? '-'}</td><td>소유부문 기준</td></tr>
+          <tr><td>NRV 손실 품목 수</td><td class="num">${nrv?.lossCount ?? '-'}</td><td>NRV &gt; 0</td></tr>
+          <tr style="background:#FEF2F2"><td><b>NRV 평가손실 합계</b></td><td class="num" style="color:#EF4444"><b>${fmt.won(nrv?.totalNRV)}</b></td><td>LTM 기준</td></tr>
+        </tbody>
+      </table>
+    </div>
+    ` : ''}
+  `;
+
+  // ── 차트 생성 ──
+  chartRegistry.dSales = new Chart(document.getElementById('ch-d-sales'), {
+    type: 'bar',
+    data: {
+      labels: ['매출액', '매출원가', '매출총이익'],
+      datasets: [{
+        label: d,
+        data: [ (s.매출액||0)/1e6, (s.매출원가||0)/1e6, (s.매출총이익||0)/1e6 ],
+        backgroundColor: ['#0EA5E9', '#94A3B8', s.매출총이익 < 0 ? '#EF4444' : '#10B981']
+      }]
+    },
+    options: chartOpts({ single: true })
+  });
+
+  if (!isJunggye) {
+    if (cost) {
+      chartRegistry.dCost = new Chart(document.getElementById('ch-d-cost'), {
+        type: 'doughnut',
+        data: {
+          labels: ['재료비','노무비','제조경비','외주비'],
+          datasets: [{
+            data: [cost.재료비, cost.노무비, cost.제조경비, cost.외주비].map(v => v/1e6),
+            backgroundColor: ['#0EA5E9', '#38BDF8', '#7DD3FC', '#CBD5E1'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'right', labels: { font: { family: 'Pretendard', size: 11 }, color: '#64748B' } },
+            tooltip: { callbacks: { label: c => `${c.label}: ${Math.round(c.parsed)} 백만원` } }
+          }
+        }
+      });
+    }
+    if (inv) {
+      chartRegistry.dInv = new Chart(document.getElementById('ch-d-inv'), {
+        type: 'doughnut',
+        data: {
+          labels: ['원재료','부재료','재공품','제품','상품'],
+          datasets: [{
+            data: [inv.원재료, inv.부재료, inv.재공품, inv.제품, inv.상품].map(v => v/1e6),
+            backgroundColor: ['#0EA5E9', '#38BDF8', '#7DD3FC', '#BAE6FD', '#E0F2FE'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'right', labels: { font: { family: 'Pretendard', size: 11 }, color: '#64748B' } },
+            tooltip: { callbacks: { label: c => `${c.label}: ${Math.round(c.parsed)} 백만원` } }
+          }
+        }
+      });
+    }
+  }
+}
+
+/* ============ 차트 공통 옵션 ============ */
+function chartOpts(cfg = {}) {
+  const stacked = !!cfg.stacked;
+  const single = !!cfg.single;
+  const percent = !!cfg.percent;
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        display: !single,
+        position: 'top',
+        align: 'end',
+        labels: { font: { family: 'Pretendard', size: 11 }, color: '#64748B', boxWidth: 10, boxHeight: 10 }
+      },
+      tooltip: {
+        backgroundColor: '#1E293B',
+        titleFont: { family: 'Pretendard' },
+        bodyFont: { family: 'Pretendard' },
+        callbacks: {
+          label: c => {
+            const v = c.parsed.y ?? c.parsed;
+            if (percent) return `${c.dataset.label || c.label}: ${v.toFixed(1)}%`;
+            return `${c.dataset.label || c.label}: ${Math.round(v).toLocaleString()} 백만원`;
+          }
+        }
+      }
+    },
+    scales: {
+      x: {
+        stacked,
+        grid: { display: false },
+        ticks: { font: { family: 'Pretendard', size: 11 }, color: '#64748B' }
+      },
+      y: {
+        stacked,
+        beginAtZero: true,
+        grid: { color: '#F1F5F9' },
+        ticks: {
+          font: { family: 'Pretendard', size: 11 },
+          color: '#64748B',
+          callback: v => percent ? v + '%' : v.toLocaleString()
+        }
+      }
+    }
+  };
+}
+
+/* 초기 렌더 */
+renderTab();
+</script>
+</body>
+</html>
